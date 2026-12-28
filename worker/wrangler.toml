@@ -2,6 +2,10 @@ name = "pagerank-grader-api"
 main = "src/index.js"
 compatibility_date = "2025-01-01"
 
-[[r2_buckets]]
-binding = "SUBMISSIONS"
-bucket_name = "pagerank-grader-submissions"
+[vars]
+GITHUB_OWNER = "YOUR_GITHUB_OWNER"
+GITHUB_REPO = "pagerank-grader"
+GITHUB_DEFAULT_BRANCH = "main"
+
+[triggers]
+crons = ["0 * * * *"]

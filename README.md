@@ -1,70 +1,59 @@
-# PageRank Online Submission Checker
+# PageRank Online Submission Checker — no R2
 
-A GitHub Pages frontend + Cloudflare Worker upload/API + GitHub Actions validator.
+This version uses no R2 bucket, database, or separate storage service.
 
 ## Architecture
 
-1. GitHub Pages serves `frontend/`.
-2. A Cloudflare Worker receives `.tar` uploads and stores them in a private R2 bucket.
-3. The Worker dispatches a `repository_dispatch` event to this repository.
-4. A GitHub-hosted Actions runner downloads the archive and validates it in a disposable Docker environment.
-5. A separate reporting job sends the result back to the Worker. The reporting job has the callback secret; the job that builds/runs student code does not.
+1. GitHub Pages hosts `frontend/`.
+2. A Cloudflare Worker receives the TAR upload.
+3. The Worker creates a temporary GitHub Release in this private repository and uploads the TAR as a release asset.
+4. The Worker triggers GitHub Actions using `repository_dispatch`.
+5. GitHub Actions downloads the asset, validates it on a fresh GitHub-hosted runner, prints the report to the Actions log, and deletes the temporary release.
+6. The frontend polls the Worker. The Worker queries GitHub Actions and returns queued/running/passed/failed and the Actions run link.
 
-The Worker uses an R2 bucket binding named `SUBMISSIONS`. Configure the bucket as **private**. The Worker streams the archive to R2 and creates a short-lived download URL using an R2 S3-compatible presigned URL. To keep this scaffold self-contained, the Worker includes the small AWS Signature V4 presigning implementation.
+No R2, database, or separate results store is used. GitHub still retains its normal Actions run history and logs. Temporary release assets are deleted after validation; a scheduled Worker cleanup removes stale temporary releases if a workflow never reaches cleanup.
 
-## Repository setup
+## Setup
 
-1. Create a GitHub repository and push this project.
-2. In **Settings → Actions → General**, enable read/write permissions for repository actions if needed.
-3. Create a fine-grained GitHub token with access to this repository and permission to write repository contents/dispatch events. Store it as a Cloudflare Worker secret named `GITHUB_TOKEN`.
-4. Set Worker secrets:
-   - `GITHUB_TOKEN`: fine-grained token for dispatching `repository_dispatch`.
-   - `GITHUB_OWNER`: GitHub owner or organization.
-   - `GITHUB_REPO`: repository name.
-   - `CALLBACK_SECRET`: long random secret shared with the reporting job.
-   - `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`: R2 S3 credentials/details used to create presigned download URLs.
-5. Bind the private R2 bucket to the Worker as `SUBMISSIONS`.
-6. Deploy `worker/src/index.js` using Wrangler. Example `wrangler.toml` is provided.
-7. Add a GitHub Actions repository secret named `CALLBACK_URL` with the Worker base URL, e.g. `https://grader-api.example.workers.dev`.
-8. Add a GitHub Actions repository secret named `CALLBACK_SECRET` with the same value as the Worker secret.
-9. In `frontend/app.js`, set `API_BASE` to the deployed Worker URL.
-10. Enable GitHub Pages: **Settings → Pages → Build and deployment → Source → GitHub Actions**. The `pages.yml` workflow deploys the `frontend/` directory.
+### GitHub
+- Push this project to a GitHub repository (it can be private).
+- Create a fine-grained token scoped to this repository with **Contents: Read and write** and **Actions: Read**.
+- Store the token in Cloudflare as the Worker secret `GITHUB_TOKEN`.
+- The Actions workflow uses its built-in `GITHUB_TOKEN` with `contents: write` to delete temporary releases and tags. It does not pass that token to student build commands.
 
-## GitHub setup and push
+### Cloudflare
+Install Node.js, then:
 
 ```bash
-git init
-git add .
-git commit -m "Initial online grader"
-git branch -M main
-git remote add origin https://github.com/OWNER/pagerank-grader.git
-git push -u origin main
+cd worker
+npx wrangler login
 ```
 
-## Local validator test
-
-The validator expects the archive to contain one top-level directory named like `123456789 987654321` (space between IDs), with the project files inside.
+Edit `worker/wrangler.toml`: set `GITHUB_OWNER`, `GITHUB_REPO`, and `GITHUB_DEFAULT_BRANCH`.
 
 ```bash
-python -m validator.main path/to/123456789_987654321.tar
+npx wrangler secret put GITHUB_TOKEN
+npx wrangler deploy
 ```
 
-To test Dockerfile build and module import, run on a machine with Docker:
+No R2 setup, bucket, or storage credentials are needed.
 
-```bash
-python -m validator.main path/to/submission.tar --docker
-```
+### Frontend
+Set `API_BASE` in `frontend/app.js` to the deployed Worker URL. Enable GitHub Pages for `/frontend` (or deploy it using a Pages workflow).
 
-The online workflow always runs the Docker checks. Student Dockerfiles and code are untrusted. The workflow runs on a fresh GitHub-hosted runner, without repository secrets in the validation job. Review GitHub Actions usage limits and repository access before opening the service publicly.
+### Submission format
+The TAR must contain exactly one top-level folder named like `123456789 987654321` (two 9-digit IDs separated by a space). That folder must contain `main.py`, `requirements.txt`, `Dockerfile`, `README.md`, `pagerank.c`, and `pagerank.h`.
 
-## Checks performed
-
-- Safe TAR inspection/extraction (rejects absolute paths, `..`, links, special files, oversized archives and excessive file counts).
-- Expected top-level student directory and required files.
+## Checks
+- Safe TAR extraction and required-file checks.
 - Python syntax compilation.
-- Required C declarations and matching function definitions.
-- Docker image build (including the student's Dockerfile).
-- Import of `pagerankmodule` inside the built image.
+- Required C header declarations and C function definitions.
+- Student Dockerfile build.
+- `pagerankmodule` import and `pagerank` callable check.
 
-This is a build/readiness checker, not a correctness grader. It does not run the full five-fold SQL evaluation. It also cannot prove that C declarations and definitions are ABI-compatible in every possible compiler scenario; the Docker build and extension import provide additional checks.
-# Software-Project-Grader
+This is a build-readiness checker, not a PageRank correctness grader. It does not connect to the course SQL database or run five-fold evaluation.
+
+## Important
+- Temporary GitHub Releases are the upload transport. Each archive is limited to 20 MB by this Worker.
+- GitHub Actions run records/logs are retained by GitHub. Set the repository's Actions retention policy as desired.
+- Student code is untrusted. Validation runs on a fresh GitHub-hosted runner. Do not pass secrets into Docker build/run commands.
