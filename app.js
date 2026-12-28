@@ -1,5 +1,5 @@
 // Replace with your deployed Cloudflare Worker URL.
-const API_BASE = "pagerank-grader-api.yael-kuper16.workers.dev";
+const API_BASE = "https://pagerank-grader-api.yael-kuper16.workers.dev";
 const form = document.getElementById("upload-form");
 const fileInput = document.getElementById("archive");
 const button = document.getElementById("submit-button");
