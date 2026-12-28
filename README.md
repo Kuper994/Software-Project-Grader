@@ -67,4 +67,4 @@ The online workflow always runs the Docker checks. Student Dockerfiles and code 
 - Import of `pagerankmodule` inside the built image.
 
 This is a build/readiness checker, not a correctness grader. It does not run the full five-fold SQL evaluation. It also cannot prove that C declarations and definitions are ABI-compatible in every possible compiler scenario; the Docker build and extension import provide additional checks.
-# Software-Project-Grader
+
