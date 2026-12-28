@@ -3,8 +3,8 @@ main = "src/index.js"
 compatibility_date = "2025-01-01"
 
 [vars]
-GITHUB_OWNER = "YOUR_GITHUB_OWNER"
-GITHUB_REPO = "pagerank-grader"
+GITHUB_OWNER = "kuper994"
+GITHUB_REPO = "Software-Project-Grader"
 GITHUB_DEFAULT_BRANCH = "main"
 
 [triggers]
