@@ -1,0 +1,7 @@
+name = "pagerank-grader-api"
+main = "src/index.js"
+compatibility_date = "2025-01-01"
+
+[[r2_buckets]]
+binding = "SUBMISSIONS"
+bucket_name = "pagerank-grader-submissions"

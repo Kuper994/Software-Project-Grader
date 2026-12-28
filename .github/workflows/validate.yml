@@ -1,0 +1,88 @@
+name: Validate student submission
+
+on:
+  repository_dispatch:
+    types: [validate-submission]
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    outputs:
+      result_artifact: validation-result
+      job_id: ${{ steps.meta.outputs.job_id }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read job metadata
+        id: meta
+        shell: bash
+        run: |
+          JOB_ID="${{ github.event.client_payload.job_id }}"
+          DOWNLOAD_URL="${{ github.event.client_payload.download_url }}"
+          if [[ ! "$JOB_ID" =~ ^[a-f0-9-]{36}$ ]]; then
+            echo "Invalid job ID" >&2
+            exit 1
+          fi
+          if [[ ! "$DOWNLOAD_URL" =~ ^https:// ]]; then
+            echo "Invalid download URL" >&2
+            exit 1
+          fi
+          echo "job_id=$JOB_ID" >> "$GITHUB_OUTPUT"
+
+      - name: Download submission
+        env:
+          DOWNLOAD_URL: ${{ github.event.client_payload.download_url }}
+        run: |
+          curl --fail --location --silent --show-error "$DOWNLOAD_URL" -o submission.tar
+          test -s submission.tar
+
+      - name: Run validator in Docker-enabled runner
+        id: validate
+        continue-on-error: true
+        run: |
+          python -m validator.main submission.tar --json > result.json
+          echo "exit_code=$?" >> "$GITHUB_OUTPUT"
+
+      - name: Preserve result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: validation-result
+          path: result.json
+          if-no-files-found: warn
+          retention-days: 1
+
+  report:
+    if: always()
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: validation-result
+          path: result
+        continue-on-error: true
+
+      - name: Send result to frontend API
+        env:
+          CALLBACK_URL: ${{ secrets.CALLBACK_URL }}
+          CALLBACK_SECRET: ${{ secrets.CALLBACK_SECRET }}
+          JOB_ID: ${{ github.event.client_payload.job_id }}
+        run: |
+          if [ -f result/result.json ]; then
+            cp result/result.json payload.json
+          else
+            printf '{"workflow":"failed","message":"Validation workflow did not produce a result."}' > payload.json
+          fi
+          curl --fail --silent --show-error \
+            -X POST "$CALLBACK_URL/api/result/$JOB_ID" \
+            -H "Authorization: Bearer $CALLBACK_SECRET" \
+            -H "Content-Type: application/json" \
+            --data-binary @payload.json

@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PageRank Project Submission Checker</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="container">
+    <h1>PageRank Project Submission Checker</h1>
+    <p>Upload your <code>.tar</code> submission to check its structure and build.</p>
+
+    <form id="upload-form">
+      <label for="archive">Submission archive</label>
+      <input id="archive" name="archive" type="file" accept=".tar,application/x-tar" required>
+      <button id="submit-button" type="submit">Check submission</button>
+    </form>
+
+    <p id="status" role="status" aria-live="polite"></p>
+    <section id="results" aria-live="polite"></section>
+    <p class="note">This checker verifies packaging and build readiness. It does not grade
+      PageRank correctness or run the SQL evaluation.</p>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

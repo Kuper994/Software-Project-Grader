@@ -1,0 +1,20 @@
+:root { color-scheme: light; font-family: system-ui, sans-serif; }
+body { margin: 0; background: #f5f7fa; color: #182230; }
+.container { max-width: 760px; margin: 48px auto; padding: 28px; background: white;
+  border-radius: 14px; box-shadow: 0 4px 24px #172b4d12; }
+h1 { margin-top: 0; font-size: 1.7rem; }
+form { display: grid; gap: 12px; margin: 28px 0; padding: 20px;
+  border: 1px solid #d9e0e8; border-radius: 10px; }
+input { padding: 10px; }
+button { width: fit-content; border: 0; border-radius: 7px; padding: 11px 18px;
+  color: white; background: #155eef; font-weight: 600; cursor: pointer; }
+button:disabled { opacity: .55; cursor: wait; }
+.check { display: flex; justify-content: space-between; gap: 16px; padding: 12px 0;
+  border-bottom: 1px solid #e8edf2; }
+.passed { color: #067647; }
+.failed { color: #b42318; }
+.skipped { color: #667085; }
+.details { white-space: pre-wrap; overflow-wrap: anywhere; background: #f2f4f7;
+  padding: 12px; border-radius: 7px; font-size: .85rem; }
+.note { color: #667085; font-size: .9rem; margin-top: 30px; }
+@media (max-width: 600px) { .container { margin: 12px; padding: 18px; } }
