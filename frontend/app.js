@@ -5,29 +5,29 @@ const fileInput = document.getElementById("archive");
 const button = document.getElementById("submit-button");
 const statusNode = document.getElementById("status");
 const resultsNode = document.getElementById("results");
-
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function renderResults(results) {
+function showOutcome(data) {
   resultsNode.replaceChildren();
-  for (const [name, item] of Object.entries(results)) {
-    const row = document.createElement("div");
-    row.className = "check";
-    const label = document.createElement("strong");
-    label.textContent = name.replaceAll("_", " ");
-    const state = document.createElement("span");
-    state.className = item.status;
-    state.textContent = `${item.status.toUpperCase()} — ${item.message}`;
-    row.append(label, state);
-    resultsNode.append(row);
-
-    if (item.details) {
-      const details = document.createElement("pre");
-      details.className = "details";
-      details.textContent = item.details;
-      resultsNode.append(details);
-    }
+  const box = document.createElement("div");
+  box.className = `result ${data.passed ? "success" : "failure"}`;
+  const heading = document.createElement("h2");
+  heading.textContent = data.passed ? "Submission passed the checks" : "Submission did not pass";
+  box.append(heading);
+  const explanation = document.createElement("p");
+  explanation.textContent = data.passed
+    ? "Archive, required files, C declarations, Docker build and extension import passed."
+    : `Validation result: ${data.conclusion || "failed"}. Open the workflow log for details.`;
+  box.append(explanation);
+  if (data.run_url) {
+    const link = document.createElement("a");
+    link.href = data.run_url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = "View detailed validation log";
+    box.append(link);
   }
+  resultsNode.append(box);
 }
 
 form.addEventListener("submit", async (event) => {
@@ -38,36 +38,30 @@ form.addEventListener("submit", async (event) => {
     statusNode.textContent = "Please select a .tar file.";
     return;
   }
-
   button.disabled = true;
   resultsNode.replaceChildren();
   statusNode.textContent = "Uploading submission…";
-
   try {
     const body = new FormData();
     body.append("archive", file, file.name);
-    const uploadResponse = await fetch(`${API_BASE}/api/submit`, {
-      method: "POST",
-      body
-    });
-    const uploadData = await uploadResponse.json();
-    if (!uploadResponse.ok) throw new Error(uploadData.error || "Upload failed.");
-
+    const upload = await fetch(`${API_BASE}/api/submit`, { method: "POST", body });
+    const submitted = await upload.json();
+    if (!upload.ok) throw new Error(submitted.error || "Upload failed.");
     statusNode.textContent = "Submission received. Waiting for validation…";
-    for (let attempt = 0; attempt < 90; attempt += 1) {
+
+    for (let i = 0; i < 90; i += 1) {
       await sleep(4000);
-      const response = await fetch(`${API_BASE}/api/results/${uploadData.job_id}`);
+      const response = await fetch(`${API_BASE}/api/results/${submitted.job_id}`);
       const data = await response.json();
-      if (!response.ok) throw new Error(data.error || "Could not retrieve results.");
-      if (data.status === "complete") {
+      if (!response.ok) throw new Error(data.error || "Could not retrieve validation status.");
+      if (data.status === "completed") {
         statusNode.textContent = "Validation completed.";
-        renderResults(data.results || {});
+        showOutcome(data);
         return;
       }
-      if (data.status === "failed") throw new Error(data.message || "Validation failed.");
-      statusNode.textContent = `Validation in progress… (${Math.min((attempt + 1) * 4, 360)} seconds)`;
+      statusNode.textContent = "Validation running…";
     }
-    statusNode.textContent = "The check is taking longer than expected. Keep this job ID: " + uploadData.job_id;
+    statusNode.textContent = `Still running. Job ID: ${submitted.job_id}`;
   } catch (error) {
     statusNode.textContent = error.message;
   } finally {
