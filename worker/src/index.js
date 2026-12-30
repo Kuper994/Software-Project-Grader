@@ -81,11 +81,18 @@ async function createTemporaryRelease(env, file, jobId) {
   }
 }
 
+function isValidArchiveName(name) {
+  const match = /^([0-9]{9})_([0-9]{9})\.tar$/.exec(name);
+  return Boolean(match) && match[1] !== "111111111" && match[1] !== match[2];
+}
+const NAME_RULE = "Name the archive <student_id1>_<student_id2>.tar using two distinct nine-digit IDs. " +
+  "Use 111111111 only as the second ID for an individual submission.";
+
 async function submit(request, env) {
   const form = await request.formData();
   const file = form.get("archive");
-  if (!(file instanceof File) || !file.name.toLowerCase().endsWith(".tar")) {
-    return json({ error: "Upload a .tar archive." }, 400);
+  if (!(file instanceof File) || !isValidArchiveName(file.name)) {
+    return json({ error: NAME_RULE }, 400);
   }
   if (file.size < 1 || file.size > 20 * 1024 * 1024) {
     return json({ error: "Archive must be between 1 byte and 20 MB." }, 400);
@@ -104,6 +111,7 @@ async function submit(request, env) {
           release_tag: temporary.tag,
           release_id: temporary.releaseId,
           asset_id: temporary.assetId,
+          archive_name: file.name,
         },
       }),
     });

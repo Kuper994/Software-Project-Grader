@@ -12,9 +12,20 @@ permissions:
 jobs:
   validate:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      # Match the course environment's Python version and C headers (Python.h, NumPy).
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install NumPy headers
+        continue-on-error: true
+        run: python -m pip install --quiet --disable-pip-version-check numpy
 
       - name: Read job metadata
         env:
@@ -52,9 +63,11 @@ jobs:
       - name: Run validator
         id: validate
         continue-on-error: true
+        env:
+          ARCHIVE_NAME: ${{ github.event.client_payload.archive_name }}
         run: |
           set +e
-          python -m validator.main submission.tar --json > result.json
+          python -m validator.main submission.tar --archive-name "$ARCHIVE_NAME" --json > result.json
           VALIDATOR_EXIT=$?
           set -e
           echo "Validator exit code: $VALIDATOR_EXIT"

@@ -42,14 +42,25 @@ No R2 setup, bucket, or storage credentials are needed.
 Set `API_BASE` in `frontend/app.js` to the deployed Worker URL. Enable GitHub Pages for `/frontend` (or deploy it using a Pages workflow).
 
 ### Submission format
-The TAR must contain exactly one top-level folder named like `123456789 987654321` (two 9-digit IDs separated by a space). That folder must contain `main.py`, `requirements.txt`, `Dockerfile`, `README.md`, `pagerank.c`, and `pagerank.h`.
+The archive must be an uncompressed TAR named `<student_id1>_<student_id2>.tar`, for example
+`123456789_987654321.tar`. IDs are two distinct 9-digit numbers. Individual submissions use `111111111` as the
+second ID. The TAR must contain exactly one top-level folder with the same name (`123456789_987654321`). That
+folder must contain `main.py`, `requirements.txt`, `Dockerfile`, `README.md`, `pagerank.c`, and `pagerank.h`.
 
 ## Checks
-- Safe TAR extraction and required-file checks.
-- Python syntax compilation.
-- Required C header declarations and C function definitions.
-- Student Dockerfile build.
-- `pagerankmodule` import and `pagerank` callable check.
+The rules follow the project instructions and the matching checks in the course grader (Tests 1.1, 1.2 and the
+interface part of Tests 2.1 and 2.2).
+
+- Safe TAR extraction, archive and folder naming, required files, nonempty `Dockerfile`, `pagerank.c` and
+  `pagerank.h`, and a project description plus Git repository link in `README.md`.
+- Python syntax compilation (Python 3.12 in GitHub Actions).
+- Required C header declarations, checked by GCC against the types in section 3.1. Parameter names are free.
+- C function definitions, checked by compiling and linking against those declarations. Student C code is not run.
+- Student Dockerfile build (up to 900 seconds).
+- `pagerankmodule` import as a compiled extension and `pagerank` callable check, using the image's Python.
+
+Run locally with `python -m validator.main 123456789_987654321.tar` (add `--no-docker` to skip Docker) and run
+the tests with `python -m unittest discover tests`.
 
 This is a build-readiness checker, not a PageRank correctness grader. It does not connect to the course SQL database or run five-fold evaluation.
 
