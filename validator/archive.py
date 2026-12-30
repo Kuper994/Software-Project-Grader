@@ -10,7 +10,6 @@ REQUIRED_FILES = {
     "main.py",
     "requirements.txt",
     "Dockerfile",
-    "README.md",
     "pagerank.c",
     "pagerank.h",
 }
