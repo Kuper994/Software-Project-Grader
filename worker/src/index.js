@@ -81,9 +81,11 @@ async function createTemporaryRelease(env, file, jobId) {
   }
 }
 
-function isValidArchiveName(name) {
-  const match = /^([0-9]{9})_([0-9]{9})\.tar$/.exec(name);
-  return Boolean(match) && match[1] !== "111111111" && match[1] !== match[2];
+// Returns the archive name without Moodle's prefix, or null if the name is invalid.
+function submissionName(name) {
+  const upload = name.split("_file_").pop();
+  const match = /^([0-9]{9})_([0-9]{9})\.tar$/.exec(upload);
+  return match && match[1] !== "111111111" && match[1] !== match[2] ? upload : null;
 }
 const NAME_RULE = "Name the archive <student_id1>_<student_id2>.tar using two distinct nine-digit IDs. " +
   "Use 111111111 only as the second ID for an individual submission.";
@@ -91,7 +93,8 @@ const NAME_RULE = "Name the archive <student_id1>_<student_id2>.tar using two di
 async function submit(request, env) {
   const form = await request.formData();
   const file = form.get("archive");
-  if (!(file instanceof File) || !isValidArchiveName(file.name)) {
+  const archiveName = file instanceof File ? submissionName(file.name) : null;
+  if (!archiveName) {
     return json({ error: NAME_RULE }, 400);
   }
   if (file.size < 1 || file.size > 20 * 1024 * 1024) {
@@ -111,7 +114,7 @@ async function submit(request, env) {
           release_tag: temporary.tag,
           release_id: temporary.releaseId,
           asset_id: temporary.assetId,
-          archive_name: file.name,
+          archive_name: archiveName,
         },
       }),
     });

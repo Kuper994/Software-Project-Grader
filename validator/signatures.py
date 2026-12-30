@@ -21,14 +21,12 @@ PROTOTYPES = {
     "pagerank": ("int", "const int **, int, int, const int *, int, double, int, double *"),
 }
 COMPILE_SECONDS = 10
-# Only linked, never run. Calling each function forces the linker to find its definition.
-DRIVER = """int main(void)
-{
-    pagerank_initialize(0, 0, 0, 0, 0);
-    pagerank_iteration(0, 0, 0, 0, 0, 0, 0.0, 0);
-    return pagerank(0, 0, 0, 0, 0, 0.0, 0, 0);
+# The same two groups as the course grader's Tests 2.1 and 2.2. Each driver is only linked, never run.
+GROUPS = {
+    ("pagerank_initialize", "pagerank_iteration"):
+        "int main(void) { pagerank_initialize(0, 0, 0, 0, 0); pagerank_iteration(0, 0, 0, 0, 0, 0, 0.0, 0); }\n",
+    ("pagerank",): "int main(void) { return pagerank(0, 0, 0, 0, 0, 0.0, 0, 0); }\n",
 }
-"""
 
 
 def _declarations(names=tuple(PROTOTYPES)) -> str:
@@ -45,8 +43,8 @@ def _includes(src: Path) -> list[str]:
 
 
 def _compile(args: list[str], cwd: Path, stdin: str | None = None) -> tuple[int, str]:
-    compiler = shutil.which("gcc") or shutil.which("cc") or "cc"
-    env = {"PATH": os.environ.get("PATH", os.defpath), "LC_ALL": "C", "TMPDIR": str(cwd)}
+    compiler = shutil.which("cc") or shutil.which("gcc") or "cc"
+    env = {**os.environ, "LC_ALL": "C"}
     return run_command([compiler, *args], cwd=cwd, timeout=COMPILE_SECONDS, stdin=stdin, env=env)
 
 
@@ -98,13 +96,12 @@ def _missing(output: str) -> list[str]:
             if re.search(rf"undefined reference to ['‘`]{name}['’]|(?:\"|\s)_{name}(?:\"|,)", output)]
 
 
-def check_function_definitions(submission_dir: Path, header_ok: bool = True) -> dict:
-    src = submission_dir.resolve()
+def _link(src: Path, names: tuple[str, ...]) -> tuple[int, str]:
     gc = ["-Wl,-dead_strip"] if sys.platform == "darwin" else ["-Wl,--gc-sections"]
     with tempfile.TemporaryDirectory(prefix="pagerank-c-") as tmp:
         work = Path(tmp)
-        (work / "required.h").write_text(_declarations())
-        (work / "driver.c").write_text(DRIVER)
+        (work / "required.h").write_text(_declarations(names))
+        (work / "driver.c").write_text(GROUPS[names])
         # Force the required prototypes onto the definitions, even if a source omits pagerank.h.
         command = ["-std=gnu11", *_includes(src), "-include", "required.h", "-ffunction-sections",
                    "-fdata-sections", *gc, "driver.c", str(src / "pagerank.c"), "-o", "check"]
@@ -114,8 +111,16 @@ def check_function_definitions(submission_dir: Path, header_ok: bool = True) -> 
             extra = [str(p) for p in sorted(src.rglob("*.c")) if p.is_file() and p != src / "pagerank.c"]
             if extra:
                 code, output = _compile([*command, *extra, "-lm"], work)
+    return code, output
 
-    if not code:
+
+def check_function_definitions(submission_dir: Path, header_ok: bool = True) -> dict:
+    src = submission_dir.resolve()
+    for names in GROUPS:
+        code, output = _link(src, names)
+        if code:
+            break
+    else:
         return result(True, "All three required C function definitions were found.")
     if code == TIMEOUT_CODE:
         return result(False, f"C compilation exceeded {COMPILE_SECONDS} seconds.", output)
@@ -125,9 +130,15 @@ def check_function_definitions(submission_dir: Path, header_ok: bool = True) -> 
     if missing:
         return result(False, "Required C function definitions were not found.",
                       "Missing definitions: " + ", ".join(missing) + "\n" + output)
-    conflicts = [_compiler_message(n, output) for n in PROTOTYPES
+    conflicts = [_compiler_message(n, output) for n in names
                  if re.search(rf"conflicting types for ['‘`]{n}['’]", output)]
     if conflicts:
         return result(False, "C function definitions do not match the assignment.", "\n".join([*conflicts, output]))
     return result(False, "Could not compile or link the C code. Check pagerank.h, pagerank.c and their dependencies.",
                   output)
+
+
+def check_c(submission_dir: Path) -> dict:
+    header = check_header_signatures(submission_dir)
+    definitions = check_function_definitions(submission_dir, header_ok=header["status"] == "passed")
+    return {"header_signatures": header, "c_definitions": definitions}

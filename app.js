@@ -7,9 +7,11 @@ const statusNode = document.getElementById("status");
 const resultsNode = document.getElementById("results");
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function isValidArchiveName(name) {
-  const match = /^([0-9]{9})_([0-9]{9})\.tar$/.exec(name);
-  return Boolean(match) && match[1] !== "111111111" && match[1] !== match[2];
+// Returns the archive name without Moodle's prefix, or null if the name is invalid.
+function submissionName(name) {
+  const upload = name.split("_file_").pop();
+  const match = /^([0-9]{9})_([0-9]{9})\.tar$/.exec(upload);
+  return match && match[1] !== "111111111" && match[1] !== match[2] ? upload : null;
 }
 const NAME_RULE = "Name the archive <student_id1>_<student_id2>.tar using two distinct nine-digit IDs. " +
   "Use 111111111 only as the second ID for an individual submission.";
@@ -50,7 +52,7 @@ form.addEventListener("submit", async (event) => {
   event.preventDefault();
   const file = fileInput.files[0];
   if (!file) return;
-  if (!isValidArchiveName(file.name)) {
+  if (!submissionName(file.name)) {
     resultsNode.replaceChildren();
     statusNode.textContent = NAME_RULE;
     return;
@@ -67,8 +69,8 @@ form.addEventListener("submit", async (event) => {
     if (!upload.ok) throw new Error(submitted.error || "Upload failed.");
     statusNode.textContent = "Submission received. Waiting for validation…";
 
-    // Allow for the 15-minute Docker build limit plus setup.
-    for (let i = 0; i < 375; i += 1) {
+    // Cover the 40-minute workflow limit (course image setup plus a 15-minute Docker build).
+    for (let i = 0; i < 600; i += 1) {
       await sleep(4000);
       const response = await fetch(`${API_BASE}/api/results/${submitted.job_id}`);
       const data = await response.json();

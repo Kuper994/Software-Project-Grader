@@ -8,18 +8,17 @@ from pathlib import Path
 
 from .archive import extract_and_check, is_buildable, project_files
 from .c_checks import check_docker_build, check_extension_import, remove_image
+from .c_container import check_c_in_container
 from .python_checks import check_python_syntax
-from .signatures import check_function_definitions, check_header_signatures
+from .signatures import check_c
 from .utils import skipped
 
 
-def _check_c(submission_dir: Path) -> dict:
+def _check_c(submission_dir: Path, c_check_image: str | None = None) -> dict:
     if not {"pagerank.c", "pagerank.h"} <= project_files(submission_dir).keys():
         reason = skipped("The C checks require pagerank.c and pagerank.h.")
         return {"header_signatures": reason, "c_definitions": reason}
-    header = check_header_signatures(submission_dir)
-    definitions = check_function_definitions(submission_dir, header_ok=header["status"] == "passed")
-    return {"header_signatures": header, "c_definitions": definitions}
+    return check_c_in_container(submission_dir, c_check_image) if c_check_image else check_c(submission_dir)
 
 
 def _check_docker(submission_dir: Path, run_docker: bool) -> dict:
@@ -41,14 +40,15 @@ def _check_docker(submission_dir: Path, run_docker: bool) -> dict:
     return {"docker_build": build_result, "extension_import": extension}
 
 
-def validate_submission(archive_path: Path, run_docker: bool = True, archive_name: str | None = None) -> dict:
+def validate_submission(archive_path: Path, run_docker: bool = True, archive_name: str | None = None,
+                        c_check_image: str | None = None) -> dict:
     with tempfile.TemporaryDirectory(prefix="pagerank-check-") as temp:
         submission_dir, archive_result = extract_and_check(archive_path, Path(temp), archive_name)
         results = {"archive": archive_result}
         if submission_dir is None:
             return results
         results["python_syntax"] = check_python_syntax(submission_dir)
-        results.update(_check_c(submission_dir))
+        results.update(_check_c(submission_dir, c_check_image))
         results.update(_check_docker(submission_dir, run_docker))
     return results
 
@@ -57,12 +57,14 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Validate a PageRank project TAR archive.")
     parser.add_argument("archive", type=Path)
     parser.add_argument("--archive-name", help="Original filename, if the archive was saved under another name.")
+    parser.add_argument("--c-check-image", help="Local course Docker image in which to run the C checks.")
     parser.add_argument("--no-docker", action="store_true",
                         help="Run archive, Python syntax and C signature checks only.")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
 
-    results = validate_submission(args.archive, run_docker=not args.no_docker, archive_name=args.archive_name)
+    results = validate_submission(args.archive, run_docker=not args.no_docker, archive_name=args.archive_name,
+                                  c_check_image=args.c_check_image)
     if args.json:
         print(json.dumps(results, indent=2))
     else:

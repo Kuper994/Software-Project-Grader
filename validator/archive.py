@@ -65,7 +65,7 @@ def _read_members(archive: tarfile.TarFile) -> dict[PurePosixPath, tarfile.TarIn
         if not path.parts:
             raise InvalidArchive("Archive contains an unnamed file.")
         if any(part in METADATA or part.startswith("._") for part in path.parts):
-            continue
+            continue  # Ignore OS metadata, as the course grader does.
         if path in members and not (member.isdir() and members[path].isdir()):
             raise InvalidArchive(f"Duplicate archive entry '{path}'.")
         members[path] = member

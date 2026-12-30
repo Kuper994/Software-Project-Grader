@@ -12,20 +12,11 @@ permissions:
 jobs:
   validate:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-
-      # Match the course environment's Python version and C headers (Python.h, NumPy).
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Install NumPy headers
-        continue-on-error: true
-        run: python -m pip install --quiet --disable-pip-version-check numpy
 
       - name: Read job metadata
         env:
@@ -47,6 +38,63 @@ jobs:
             exit 1
           fi
 
+      # Fetch only the files needed to build the course image from the private grader repository.
+      - name: Fetch course environment
+        id: course
+        env:
+          COURSE_ENV_TOKEN: ${{ secrets.COURSE_ENV_TOKEN }}
+          COURSE_ENV_REPO: ${{ vars.COURSE_ENV_REPO || 'Kuper994/sp-testings' }}
+          COURSE_ENV_DIR: ${{ vars.COURSE_ENV_DIR || 'NewProject' }}
+        run: |
+          if [ -z "$COURSE_ENV_TOKEN" ]; then
+            echo "::error::Missing COURSE_ENV_TOKEN secret."
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/course-env" "$RUNNER_TEMP/course-cache"
+          cd "$RUNNER_TEMP/course-env"
+          for file in Dockerfile requirements.txt; do
+            curl --fail --location --silent --show-error --retry 3 \
+              -H "Accept: application/vnd.github.raw" \
+              -H "Authorization: Bearer $COURSE_ENV_TOKEN" \
+              -H "X-GitHub-Api-Version: 2022-11-28" \
+              "https://api.github.com/repos/$COURSE_ENV_REPO/contents/$COURSE_ENV_DIR/$file" -o "$file"
+          done
+          echo "hash=$(cat Dockerfile requirements.txt | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore cached course image
+        id: course-cache
+        uses: actions/cache/restore@v5
+        with:
+          path: ${{ runner.temp }}/course-cache/course-env.tar.zst
+          key: course-env-${{ runner.os }}-${{ runner.arch }}-${{ steps.course.outputs.hash }}
+
+      - name: Prepare course image
+        id: course-image
+        env:
+          CACHE_HIT: ${{ steps.course-cache.outputs.cache-hit }}
+        run: |
+          set -o pipefail
+          cached="$RUNNER_TEMP/course-cache/course-env.tar.zst"
+          if [ "$CACHE_HIT" = "true" ] && zstd -dc "$cached" | docker load > /dev/null; then
+            echo "Loaded cached course image."
+            exit 0
+          fi
+          # Keep the build log private because this repository's Actions logs are public.
+          if ! docker build -t course-env "$RUNNER_TEMP/course-env" > "$RUNNER_TEMP/course-build.log" 2>&1; then
+            echo "::error::Building the course image failed. Run the same build locally to see the error."
+            exit 1
+          fi
+          docker save course-env | zstd -T0 -3 -f -o "$cached"
+          echo "built=true" >> "$GITHUB_OUTPUT"
+
+      - name: Cache course image
+        if: steps.course-image.outputs.built == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ runner.temp }}/course-cache/course-env.tar.zst
+          key: ${{ steps.course-cache.outputs.cache-primary-key }}
+
       - name: Download submission
         env:
           GH_TOKEN: ${{ github.token }}
@@ -67,7 +115,15 @@ jobs:
           ARCHIVE_NAME: ${{ github.event.client_payload.archive_name }}
         run: |
           set +e
-          python -m validator.main submission.tar --archive-name "$ARCHIVE_NAME" --json > result.json
+          # Run inside the course environment with the host Docker socket, as the course grader does.
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -e DOCKER_HOST=unix:///var/run/docker.sock \
+            -v "$PWD/validator:/workspace/validator:ro" \
+            -v "$PWD/submission.tar:/submission/submission.tar:ro" \
+            -w /workspace --entrypoint python course-env \
+            -m validator.main /submission/submission.tar --archive-name="$ARCHIVE_NAME" \
+            --c-check-image course-env --json > result.json
           VALIDATOR_EXIT=$?
           set -e
           echo "Validator exit code: $VALIDATOR_EXIT"
