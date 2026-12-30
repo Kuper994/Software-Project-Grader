@@ -9,12 +9,11 @@ input { padding: 10px; }
 button { width: fit-content; border: 0; border-radius: 7px; padding: 11px 18px;
   color: white; background: #155eef; font-weight: 600; cursor: pointer; }
 button:disabled { opacity: .55; cursor: wait; }
+.check-list { margin-top: 12px; }
 .check { display: flex; justify-content: space-between; gap: 16px; padding: 12px 0;
   border-bottom: 1px solid #e8edf2; }
 .passed { color: #067647; }
 .failed { color: #b42318; }
 .skipped { color: #667085; }
-.details { white-space: pre-wrap; overflow-wrap: anywhere; background: #f2f4f7;
-  padding: 12px; border-radius: 7px; font-size: .85rem; }
 .note { color: #667085; font-size: .9rem; margin-top: 30px; }
 @media (max-width: 600px) { .container { margin: 12px; padding: 18px; } }

@@ -7,27 +7,36 @@ const statusNode = document.getElementById("status");
 const resultsNode = document.getElementById("results");
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const CHECKS = [
+  ["archive", "Archive structure and required files"],
+  ["python_syntax", "Python syntax"],
+  ["header_signatures", "C header declarations"],
+  ["c_definitions", "C function definitions"],
+  ["docker_build", "Docker build"],
+  ["extension_import", "Python extension import"],
+];
+
 function showOutcome(data) {
   resultsNode.replaceChildren();
-  const box = document.createElement("div");
-  box.className = `result ${data.passed ? "success" : "failure"}`;
   const heading = document.createElement("h2");
-  heading.textContent = data.passed ? "Submission passed the checks" : "Submission did not pass";
-  box.append(heading);
-  const explanation = document.createElement("p");
-  explanation.textContent = data.passed
-    ? "Archive, required files, C declarations, Docker build and extension import passed."
-    : `Validation result: ${data.conclusion || "failed"}. Open the workflow log for details.`;
-  box.append(explanation);
-  if (data.run_url) {
-    const link = document.createElement("a");
-    link.href = data.run_url;
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
-    link.textContent = "View detailed validation log";
-    box.append(link);
+  heading.textContent = data.passed ? "All checks passed" : "Some checks failed";
+  resultsNode.append(heading);
+
+  const list = document.createElement("div");
+  list.className = "check-list";
+  for (const [key, label] of CHECKS) {
+    const status = data.checks?.[key] || "not_run";
+    const row = document.createElement("div");
+    row.className = "check";
+    const name = document.createElement("span");
+    name.textContent = label;
+    const value = document.createElement("strong");
+    value.className = status === "passed" ? "passed" : status === "failed" ? "failed" : "skipped";
+    value.textContent = status === "passed" ? "Passed" : status === "failed" ? "Failed" : "Not run";
+    row.append(name, value);
+    list.append(row);
   }
-  resultsNode.append(box);
+  resultsNode.append(list);
 }
 
 form.addEventListener("submit", async (event) => {
@@ -38,6 +47,7 @@ form.addEventListener("submit", async (event) => {
     statusNode.textContent = "Please select a .tar file.";
     return;
   }
+
   button.disabled = true;
   resultsNode.replaceChildren();
   statusNode.textContent = "Uploading submission…";
@@ -61,7 +71,7 @@ form.addEventListener("submit", async (event) => {
       }
       statusNode.textContent = "Validation running…";
     }
-    statusNode.textContent = `Still running. Job ID: ${submitted.job_id}`;
+    statusNode.textContent = "Validation is taking longer than expected. Please check again later.";
   } catch (error) {
     statusNode.textContent = error.message;
   } finally {

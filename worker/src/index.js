@@ -114,6 +114,15 @@ async function submit(request, env) {
   return json({ job_id: jobId, status: "queued" }, 202);
 }
 
+const CHECK_STEPS = {
+  archive: "Archive structure and required files",
+  python_syntax: "Python syntax",
+  header_signatures: "C header declarations",
+  c_definitions: "C function definitions",
+  docker_build: "Docker build",
+  extension_import: "Python extension import",
+};
+
 async function getResult(env, jobId) {
   const url = `${repoUrl(env)}/actions/workflows/validate.yml/runs?event=repository_dispatch&per_page=100`;
   const data = await githubRequest(url, env);
@@ -122,10 +131,22 @@ async function getResult(env, jobId) {
   );
   if (!run) return json({ status: "queued" });
   if (run.status !== "completed") return json({ status: run.status || "in_progress" });
+
+  const jobs = await githubRequest(`${repoUrl(env)}/actions/runs/${run.id}/jobs?per_page=100`, env);
+  const steps = jobs.jobs.flatMap((job) => job.steps || []);
+  const checks = {};
+  for (const [key, stepName] of Object.entries(CHECK_STEPS)) {
+    const step = steps.find((item) => item.name === stepName);
+    checks[key] = !step || step.conclusion === "skipped"
+      ? "not_run"
+      : step.conclusion === "success" ? "passed" : "failed";
+  }
+
   return json({
     status: "completed",
     conclusion: run.conclusion,
-    passed: run.conclusion === "success",
+    passed: Object.values(checks).every((value) => value === "passed"),
+    checks,
     run_url: run.html_url,
   });
 }
