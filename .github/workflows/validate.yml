@@ -38,28 +38,11 @@ jobs:
             exit 1
           fi
 
-      # Fetch only the files needed to build the course image from the private grader repository.
-      - name: Fetch course environment
+      - name: Hash course environment
         id: course
-        env:
-          COURSE_ENV_TOKEN: ${{ secrets.COURSE_ENV_TOKEN }}
-          COURSE_ENV_REPO: ${{ vars.COURSE_ENV_REPO || 'Kuper994/sp-testings' }}
-          COURSE_ENV_DIR: ${{ vars.COURSE_ENV_DIR || 'NewProject' }}
         run: |
-          if [ -z "$COURSE_ENV_TOKEN" ]; then
-            echo "::error::Missing COURSE_ENV_TOKEN secret."
-            exit 1
-          fi
-          mkdir -p "$RUNNER_TEMP/course-env" "$RUNNER_TEMP/course-cache"
-          cd "$RUNNER_TEMP/course-env"
-          for file in Dockerfile requirements.txt; do
-            curl --fail --location --silent --show-error --retry 3 \
-              -H "Accept: application/vnd.github.raw" \
-              -H "Authorization: Bearer $COURSE_ENV_TOKEN" \
-              -H "X-GitHub-Api-Version: 2022-11-28" \
-              "https://api.github.com/repos/$COURSE_ENV_REPO/contents/$COURSE_ENV_DIR/$file" -o "$file"
-          done
-          echo "hash=$(cat Dockerfile requirements.txt | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          mkdir -p "$RUNNER_TEMP/course-cache"
+          echo "hash=$(cat course-env/Dockerfile course-env/requirements.txt | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
       - name: Restore cached course image
         id: course-cache
@@ -79,11 +62,7 @@ jobs:
             echo "Loaded cached course image."
             exit 0
           fi
-          # Keep the build log private because this repository's Actions logs are public.
-          if ! docker build -t course-env "$RUNNER_TEMP/course-env" > "$RUNNER_TEMP/course-build.log" 2>&1; then
-            echo "::error::Building the course image failed. Run the same build locally to see the error."
-            exit 1
-          fi
+          docker build -t course-env course-env
           docker save course-env | zstd -T0 -3 -f -o "$cached"
           echo "built=true" >> "$GITHUB_OUTPUT"
 
