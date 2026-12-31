@@ -47,7 +47,8 @@ Set `API_BASE` in `frontend/app.js` to the deployed Worker URL. Enable GitHub Pa
 The archive must be an uncompressed TAR named `<student_id1>_<student_id2>.tar`, for example
 `123456789_987654321.tar`. IDs are two distinct 9-digit numbers. Individual submissions use `111111111` as the
 second ID. The TAR must contain exactly one top-level folder with the same name (`123456789_987654321`). That
-folder must contain `main.py`, `requirements.txt`, `Dockerfile`, `README.md`, `pagerank.c`, and `pagerank.h`.
+folder must contain `main.py`, `requirements.txt`, `Dockerfile`, `README.md`, `pagerank.c`, `pagerank.h`, and
+`setup.py`.
 
 ## Checks
 The rules follow the project instructions and the matching checks in the course grader (Tests 1.1, 1.2 and the

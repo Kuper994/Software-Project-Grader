@@ -46,6 +46,7 @@ class TempCase(unittest.TestCase):
             "README.md": f"Ranks genes with PageRank. {LINK}\n",
             "pagerank.c": SOURCE,
             "pagerank.h": HEADER,
+            "setup.py": "from setuptools import setup\nsetup()\n",
         }
 
     def pack(self, name=SOLO, root=None, prefix="", mode="w", extra=()):
@@ -124,6 +125,8 @@ class ArchiveTests(TempCase):
         self.assertTrue(archive.is_buildable(folder))
         del self.files["README.md"]
         self.assertIn("README.md", self.check(self.pack())[1]["details"])
+        del self.files["setup.py"]
+        self.assertIn("setup.py", self.check(self.pack())[1]["details"])
 
     def test_readme(self):
         for link in (LINK, "https://gitlab.com/group/subgroup/repo", "git@example.edu:course/repo.git"):

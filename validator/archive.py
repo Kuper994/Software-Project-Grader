@@ -11,7 +11,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from .utils import result
 
 NO_PARTNER_ID = "111111111"
-REQUIRED_FILES = ("main.py", "requirements.txt", "Dockerfile", "README.md", "pagerank.c", "pagerank.h")
+REQUIRED_FILES = ("main.py", "requirements.txt", "Dockerfile", "README.md", "pagerank.c", "pagerank.h", "setup.py")
 NONEMPTY_FILES = ("Dockerfile", "pagerank.c", "pagerank.h")
 BUILD_FILES = ("main.py", "Dockerfile")
 MAX_MEMBERS = 500
