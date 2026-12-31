@@ -1,93 +1,152 @@
-# PageRank Online Submission Checker — no R2
+# PageRank online submission checker
 
-This version uses no R2 bucket, database, or separate storage service.
+Students upload a project TAR. This site checks that the archive, Python code, C interface and Docker
+image are ready to build. It does not grade PageRank correctness, connect to the course database, or
+run the five-fold evaluation. The course grader in `sp-testings/NewProject` does that.
 
-## Architecture
+The public site is two parts:
 
-1. GitHub Pages hosts `frontend/`.
-2. A Cloudflare Worker receives the TAR upload.
-3. The Worker creates a temporary GitHub Release in this private repository and uploads the TAR as a release asset.
-4. The Worker triggers GitHub Actions using `repository_dispatch`.
-5. GitHub Actions downloads the asset, validates it on a fresh GitHub-hosted runner, prints the report to the Actions log, and deletes the temporary release.
-6. The frontend polls the Worker. The Worker queries GitHub Actions and returns queued/running/passed/failed and the Actions run link.
+- GitHub Pages serves `index.html`, `app.js` and `style.css` from the repository root.
+- A Cloudflare Worker at `worker/` receives the upload and starts a GitHub Actions run.
 
-No R2, database, or separate results store is used. GitHub still retains its normal Actions run history and logs. Temporary release assets are deleted after validation; a scheduled Worker cleanup removes stale temporary releases if a workflow never reaches cleanup.
+## What happens to an upload
 
-## Setup
+1. The page sends the TAR to `POST /api/submit` on the Worker.
+2. The Worker stores it as an asset on a temporary GitHub Release in this repository.
+3. The Worker starts `.github/workflows/validate.yml` with `repository_dispatch`.
+4. Actions builds the course image from `course-env/`, runs the six checks inside it, and deletes the
+   temporary release. The page polls `GET /api/results/<job_id>` until that run finishes.
+5. A scheduled Worker task deletes temporary releases that are still present after two hours.
 
-### GitHub
-- Push this project to a GitHub repository (it can be private).
-- Create a fine-grained token scoped to this repository with **Contents: Read and write** and **Actions: Read**.
-- Store the token in Cloudflare as the Worker secret `GITHUB_TOKEN`.
-- Create a second fine-grained token with **Contents: Read-only** on the private `sp-testings` repository and
-  store it in this repository as the Actions secret `COURSE_ENV_TOKEN`.
-- The Actions workflow uses its built-in `GITHUB_TOKEN` with `contents: write` to delete temporary releases and tags. It does not pass that token to student build commands.
+GitHub keeps the Actions logs. There is no database and no file bucket.
 
-### Cloudflare
-Install Node.js, then:
+## Checks
+
+The rules follow the project instructions and Tests 1.1, 1.2 and the C interface part of Tests 2.1
+and 2.2 in the course grader.
+
+- The archive is an uncompressed `<student_id1>_<student_id2>.tar`. The two IDs are distinct and nine
+  digits each. An individual submission uses `111111111` as the second ID. A Moodle `..._file_` prefix
+  is removed before the name is checked. The only top-level folder must have the same name.
+- Required files are `main.py`, `requirements.txt`, `Dockerfile`, `README.md`, `pagerank.c` and
+  `pagerank.h`. `Dockerfile`, `pagerank.c` and `pagerank.h` must not be empty. `README.md` needs a
+  short description and a Git repository link. OS metadata such as `.DS_Store` and `__MACOSX` is ignored.
+- Python sources must compile.
+- GCC checks the three declarations in `pagerank.h` against the types in section 3.1. Parameter names
+  are free. The definitions in `pagerank.c`, plus any extra C files, must link. Student C code is not run.
+- The student Dockerfile must build within 900 seconds.
+- `pagerankmodule` must be a compiled extension and `pagerankmodule.pagerank` must be callable.
+
+GitHub Actions runs these checks inside the image built from `course-env/Dockerfile` and
+`course-env/requirements.txt`. Keep those two files identical to the course environment. The image is
+cached and rebuilt when either file changes. The validator container receives the host Docker socket.
+The C checks run in a second container from the same image, with no network and no Docker access.
+
+Uploads are limited to 20 MB. The course grader accepts a larger unpacked archive.
+
+## Set up a new site
+
+You need a GitHub repository containing this code, a Cloudflare account, and Node.js.
+
+### 1. GitHub repository
+
+Push this repository to the GitHub account that will own the site. In the repository settings, under
+**Pages**, set the source to **GitHub Actions**. A push to `main` runs `.github/workflows/pages.yml`
+and publishes the site. The Pages URL is shown on that workflow run.
+
+### 2. GitHub token for the Worker
+
+Create a fine-grained personal access token at
+<https://github.com/settings/personal-access-tokens/new>:
+
+- Resource owner: the account that owns this repository.
+- Repository access: only this repository.
+- Permissions: **Contents: Read and write**, **Actions: Read and write**.
+- Expiration: as long as the course needs. When it expires, follow **Replace the GitHub token** below.
+
+Contents access lets the Worker create and delete the temporary releases. Actions access lets it start
+a validation run and read the result. The Actions workflow uses its own built-in token to delete the
+release. Do not put either token in the repository or pass one into a student Docker command.
+
+### 3. Cloudflare Worker
+
+Edit `worker/wrangler.toml` and set:
+
+- `GITHUB_OWNER` to the GitHub account or organization.
+- `GITHUB_REPO` to the repository name.
+- `GITHUB_DEFAULT_BRANCH`, normally `main`.
+
+Then, from this repository:
 
 ```bash
 cd worker
 npx wrangler login
-```
-
-Edit `worker/wrangler.toml`: set `GITHUB_OWNER`, `GITHUB_REPO`, and `GITHUB_DEFAULT_BRANCH`.
-
-```bash
 npx wrangler secret put GITHUB_TOKEN
 npx wrangler deploy
 ```
 
-No R2 setup, bucket, or storage credentials are needed.
+`wrangler secret put` asks for the token and stores it as the Worker secret `GITHUB_TOKEN`. The value
+is not written to a file. `wrangler deploy` prints the Worker URL, such as
+`https://pagerank-grader-api.<account>.workers.dev`.
 
-### Frontend
-Set `API_BASE` in `frontend/app.js` to the deployed Worker URL. Enable GitHub Pages for `/frontend` (or deploy it using a Pages workflow).
+### 4. Connect the page to the Worker
 
-### Submission format
-The archive must be an uncompressed TAR named `<student_id1>_<student_id2>.tar`, for example
-`123456789_987654321.tar`. IDs are two distinct 9-digit numbers. Individual submissions use `111111111` as the
-second ID. The TAR must contain exactly one top-level folder with the same name (`123456789_987654321`). That
-folder must contain `main.py`, `requirements.txt`, `Dockerfile`, `README.md`, `pagerank.c`, and `pagerank.h`.
+Set `API_BASE` at the top of `app.js` to that Worker URL, with no trailing slash. Commit and push to
+`main`. The Pages workflow publishes the new page.
 
-## Checks
-The rules follow the project instructions and the matching checks in the course grader (Tests 1.1, 1.2 and the
-interface part of Tests 2.1 and 2.2).
+Open the Pages URL, upload `example/123456789_111111111.tar`, and confirm that all six checks pass.
+The first run builds the course image and can take several minutes. Later runs reuse the cached image.
 
-- Safe TAR extraction (OS metadata files such as `.DS_Store` and `__MACOSX` are ignored), archive and folder
-  naming, required files, nonempty `Dockerfile`, `pagerank.c` and `pagerank.h`, and a project description plus
-  Git repository link in `README.md`.
-- Python syntax compilation.
-- Required C header declarations, checked by GCC against the types in section 3.1. Parameter names are free.
-- C function definitions, checked by compiling and linking against those declarations. Student C code is not run.
-- Student Dockerfile build (up to 900 seconds).
-- `pagerankmodule` import as a compiled extension and `pagerank` callable check, using the image's Python.
+## Replace the GitHub token
 
-### Course environment
-GitHub Actions runs all checks inside the course image defined by `NewProject/Dockerfile` and
-`NewProject/requirements.txt` in the private `Kuper994/sp-testings` repository. Override the location with the
-Actions variables `COURSE_ENV_REPO` and `COURSE_ENV_DIR`. Only those two files are fetched, so the Dockerfile
-must not copy anything else.
-
-The validator container gets the host Docker socket, as in the course `docker-compose.yml`. The C checks run in a
-separate unprivileged container from the same image, without network or Docker access. The built image is cached
-in GitHub Actions and rebuilt when either file changes. Its build log is kept out of the public Actions log.
-
-Run locally with `python -m validator.main 123456789_987654321.tar` (add `--no-docker` to skip Docker) and run
-the tests with `python -m unittest discover tests`.
-
-To run locally in the course environment, build its image and start the validator inside it:
+Use this when a token expires or is regenerated. The secret name stays `GITHUB_TOKEN`.
 
 ```bash
-docker build -t course-env path/to/sp-testings/NewProject
-docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD":/workspace \
-  -v /path/to/uploads:/uploads:ro -w /workspace --entrypoint python course-env \
-  -m validator.main /uploads/123456789_987654321.tar --c-check-image course-env
+cd worker
+npx wrangler login
+npx wrangler secret put GITHUB_TOKEN
 ```
 
-This is a build-readiness checker, not a PageRank correctness grader. It does not connect to the course SQL database or run five-fold evaluation.
+Paste the new token when prompted and press Enter. Wrangler replaces the stored secret immediately.
+A new `wrangler deploy` is not required, and `app.js` does not change.
 
-## Important
-- Temporary GitHub Releases are the upload transport. Each archive is limited to 20 MB by this Worker.
-- GitHub Actions run records/logs are retained by GitHub. Set the repository's Actions retention policy as desired.
-- Student code is untrusted. Validation runs on a fresh GitHub-hosted runner. Do not pass secrets into Docker build/run commands.
+You can confirm the update in the Cloudflare dashboard under **Workers & Pages**, the
+`pagerank-grader-api` Worker, **Settings**, **Variables and Secrets**. The value itself is not shown.
+Upload the example TAR again. A `401` or `403` from GitHub means the new token is missing a permission
+or is scoped to the wrong repository.
 
+## Run a check locally
+
+The unit tests do not need Docker:
+
+```bash
+python3 -m unittest discover tests
+```
+
+To run the validator on one archive:
+
+```bash
+python3 -m validator.main example/123456789_111111111.tar --no-docker
+```
+
+To run it in the course image, with Docker running:
+
+```bash
+docker build -t course-env course-env
+docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD":/workspace \
+  -v "$PWD/example:/uploads:ro" -w /workspace --entrypoint python course-env \
+  -m validator.main /uploads/123456789_111111111.tar --c-check-image course-env
+```
+
+## Files
+
+| Path | Purpose |
+| --- | --- |
+| `index.html`, `app.js`, `style.css` | The page published by GitHub Pages. |
+| `worker/` | The Cloudflare Worker. `wrangler.toml` holds the repository settings. |
+| `validator/` | The six checks. |
+| `course-env/` | The course image used by GitHub Actions. |
+| `example/` | A small TAR that passes this checker and is not a real solution. |
+| `tests/` | Unit tests for the checker. |
+| `.github/workflows/validate.yml` | Runs a student upload. |
+| `.github/workflows/pages.yml` | Publishes the page. |
